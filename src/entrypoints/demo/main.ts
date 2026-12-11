@@ -46,7 +46,7 @@ async function main() {
     provide(HelperKey, helper as never)
     onMounted(async () => { await conf.confInit(); await models.initModel(); ready.value = true })
     return () => h(UApp, {}, { default: () => h('main', { style: 'max-width:1080px;margin:24px auto;padding:12px' }, [
-      h('p', { style: 'padding:14px;background:#fff0c9;border-radius:8px;margin-bottom:16px' }, '离线演示 · 使用 4 个示例岗位，不访问 BOSS、不发送真实消息。关闭 AI 后可体验规则筛选。'),
+      h('p', { style: 'padding:14px;background:#fff0c9;border-radius:8px;margin-bottom:16px' }, '离线演示 · 使用 4 个示例岗位，不访问 BOSS、不发送真实消息。默认纯规则筛选，直接填写方向和城市即可体验。'),
       ready.value ? h(Panel) : h('p', '正在加载演示…'),
     ]) })
   } })

@@ -1,7 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { evaluateInternshipRules, parseDailySalary, parseInternshipAiDecision, validateInternshipConfig, internshipPrompt } from '../src/internship/policy.ts'
+import {
+  emptyInternshipConfig,
+  evaluateInternshipRules,
+  parseDailySalary,
+  parseInternshipAiDecision,
+  validateInternshipConfig,
+  internshipPrompt,
+} from '../src/internship/policy.ts'
+import {
+  buildBossInternshipSearchUrl,
+  formatDeliveryRecordsCsv,
+  MODEL_PROVIDER_PRESETS,
+  normalizeBaseUrl,
+  toggleKeywordInText,
+} from '../src/internship/presets.ts'
 import { executeInternshipDelivery } from '../src/internship/delivery.ts'
 import { reserveDelivery, settleDelivery, listDeliveries } from '../src/internship/history.ts'
 import { validateRunLimits } from '../src/internship/policy.ts'
@@ -145,4 +159,45 @@ test('同一账号两个不同 HR 并发也无法突破每日联系上限', asyn
   assert.equal(result.filter((item) => item.status === 'fulfilled' && item.value).length, 1)
   assert.equal(result.filter((item) => item.status === 'rejected').length, 1)
   assert.equal((await listDeliveries(base.account)).length, 1)
+})
+
+test('默认关闭 AI 且无需配置模型即可通过校验', () => {
+  assert.equal(emptyInternshipConfig.aiEnabled, false)
+  assert.deepEqual(validateInternshipConfig({ ...emptyInternshipConfig, directions: '前端', cities: '上海' }), [])
+})
+
+test('打开实习搜索自动映射常见城市代码并避免重复拼接实习词', () => {
+  const shanghai = new URL(buildBossInternshipSearchUrl('Java,前端', '上海市,杭州'))
+  assert.equal(shanghai.searchParams.get('query'), 'Java 实习')
+  assert.equal(shanghai.searchParams.get('city'), '101020100')
+
+  const alreadyIntern = new URL(buildBossInternshipSearchUrl('后端实习生', '未知小城', 'https://www.zhipin.com/web/geek/jobs?city=101010100'))
+  assert.equal(alreadyIntern.searchParams.get('query'), '后端实习生')
+  assert.equal(alreadyIntern.searchParams.get('city'), '101010100')
+})
+
+test('快捷标签切换、AI 地址清洗、服务商预设与 CSV 导出安全转义', () => {
+  assert.equal(toggleKeywordInText('', 'Java'), 'Java')
+  assert.equal(toggleKeywordInText('Java', '前端'), 'Java，前端')
+  assert.equal(toggleKeywordInText('Java，前端', 'java'), '前端')
+
+  assert.equal(normalizeBaseUrl(' https://api.deepseek.com/v1/chat/completions/ '), 'https://api.deepseek.com/v1')
+  assert.equal(normalizeBaseUrl('https://api.anthropic.com/v1/messages'), 'https://api.anthropic.com/v1')
+  assert.ok(MODEL_PROVIDER_PRESETS.some((item) => item.id === 'deepseek'))
+
+  const csv = formatDeliveryRecordsCsv([
+    {
+      account: 'acc',
+      jobKey: 'k1',
+      hrId: 'hr1',
+      jobName: '=HYPERLINK("bad"),"Java实习"',
+      company: '测试公司',
+      link: 'https://www.zhipin.com/job_detail/1.html',
+      stage: 'sent',
+      updatedAt: 1735689600000,
+    },
+  ])
+  assert.ok(csv.startsWith('\uFEFF'))
+  assert.ok(csv.includes('"\'=HYPERLINK(""bad""),""Java实习"""'))
+  assert.ok(csv.includes('"固定话术已发送"'))
 })

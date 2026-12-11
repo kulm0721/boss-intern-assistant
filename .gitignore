@@ -24,6 +24,7 @@ dist-ssr
 *.sw?
 
 .output
+/release
 
 logapi.zhipin.*.pem
 

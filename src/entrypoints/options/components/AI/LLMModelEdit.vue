@@ -4,6 +4,11 @@ import { reactive, ref } from 'vue'
 
 import type { ModelConf, ModelConfData } from '@/composables/useModel'
 import { createModel } from '@/composables/useModel/providers'
+import {
+  MODEL_PROVIDER_PRESETS,
+  normalizeBaseUrl,
+  type ModelProviderPreset,
+} from '@/internship/presets'
 import { jsonClone } from '@/utils/deepmerge'
 import { logger } from '@/utils/logger'
 
@@ -44,59 +49,23 @@ const llmFormData = reactive<ModelConfData>(
 
 const testIn = ref('')
 const testOut = ref('')
+const activePresetHint = ref('')
+
+function applyPreset(preset: ModelProviderPreset) {
+  createName.value = preset.name
+  llmFormData.protocol = preset.protocol
+  llmFormData.base_url = preset.base_url
+  llmFormData.model = preset.model
+  activePresetHint.value = preset.hint
+}
 
 const testExample = {
-  Json: [
-    `我现在失业了,想找一个新工作,但岗位需求良莠不齐,我需要你对下面的岗位进行评分,我想要双休的,最好可以早九晚五,8小时的.不需要外出,不需要和客户聊天,不需要推销,最后给我Json格式的zifui
-\`\`\` 岗位信息
-周末双休，早十晚七，带薪年假至少半个月，法定节假日正常放假，购买社保，带薪培训。
-网络销售!网络销售!不要再问我是不是纯电销啦!也不是贷款!!!公司的小伙伴很友好，面试结果当天就通知!没有kpi!放心咨询!
-职位详情
-1.通过公司提供的精准数据进行网络跟进和维护客户2，及时解答客户的相关问题，完成相关销售工作
-工作时间:10:00-19:00午休12:00-13:30，固定周末双休，节假日全部正常休假
-不需要外出，公司提供精准数据，公平起步，新老人提成一样，氛围好，好晋升
-薪资待遇:
-熟手无责底薪(4000-6000)起+销售提成+各种奖金，开单奖，综合薪资12-20k，缴纳社保，节日福利
-新人最低无责底薪4000，没有业绩考核，有业绩的按照阶梯底薪从4000到6000不等，提成和老员工一样的提成点位没有业绩考核，底薪一直都是无责的，试用期也不会打折!
-任职要求:
-1.学历不限，18-35岁，男女不限
-2.沟通表达能力好，抗压性强，性格外向，逻辑思维能力，复盘总结，有上进心
-晋升空间:专员-组长--经理-总监 提供晋升机会
-\`\`\`
-输出符合下面定义的Json格式字符串
-interface aiFiltering {
-  rating: number; // 分数, 低于40的我会筛选掉
-  negative: string[] | string; // 扣分项
-  positive: string[] | string; // 加分项
-}
-`,
-    `你叫做“妙妙”，是一款叫做“妙语笔记”的智能助手，接下来你会分析下面用户的输入：
-"""
-我的称呼是吴楷鹏，可以叫我大帅哥，出生于香港回归的那一年，生日是 3 月 13 号，喜欢上班
-"""
-设定：
-1. 现在是 2025.10.01 21:21，时区是 Asia/Shanghai
-2. 提取昵称、性别、出生日期，剩余全部信息整理成个人介绍
-3. 要求输出结构化 JSON 对象，符合下面 TypeScript：
-interface UserInfo {
-  nickname?: string;
-  gender?: 'male'  | 'female';
-  dataOfBirth?: string;
-  bio?: string;
-}
-4. 这是例子：const userInfo = {
-    "nickname":"董小姐",
-    "gender": "female",
-    "dateOfBirth":"2001-03-07",
-    "bio": "家住在长沙，喜欢做饭"
-}
-
-接下来开始分析：const userInfo=`,
+  实习匹配: [
+    `判断下面岗位是否属于用户要求的实习方向，只返回 JSON：{"matches":true或false,"reason":"具体原因"}。
+条件：{"directions":["Java","后端"],"cities":["上海"],"minDailySalary":150,"maxDailySalary":null,"notes":"偏向后端研发"}
+岗位：{"title":"Java 后端实习生","city":"上海","salary":"200-300元/天","description":"参与核心业务接口开发与单元测试，每周至少实习4天。"}`,
   ],
-  弱智: [
-    '请问你怎么看待鲁迅打周树人呢?',
-    '小于90度的是锐角，等于90度的是直角，大于90度的是钝角\n开水有100度，所以开水是钝角吗？',
-  ],
+  连通性: ['请只回复 OK，不要输出其他内容。'],
 }
 
 async function test() {
@@ -144,7 +113,7 @@ function validate() {
     toast.add({ title: '请检查高级配置的 JSON 格式', color: 'warning' })
     return false
   }
-  llmFormData.base_url = llmFormData.base_url?.trim()
+  llmFormData.base_url = normalizeBaseUrl(llmFormData.base_url || '')
   llmFormData.model = llmFormData.model?.trim()
   if (!llmFormData.base_url || !llmFormData.model) {
     toast.add({ title: '请填写 API 地址和模型 ID', color: 'warning' })
@@ -183,12 +152,29 @@ function create() {
   >
     <template #body>
       <div class="space-y-5">
+        <div class="space-y-2 rounded-lg border border-default bg-elevated/40 p-3">
+          <div class="text-xs font-medium text-muted whitespace-normal">常见服务商一键填入（填完后粘贴你的 API Key 即可）</div>
+          <div class="flex flex-wrap gap-2">
+            <UButton
+              v-for="preset in MODEL_PROVIDER_PRESETS"
+              :key="preset.id"
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :data-testid="`preset-${preset.id}`"
+              @click="applyPreset(preset)"
+            >
+              {{ preset.label }}
+            </UButton>
+          </div>
+          <p v-if="activePresetHint" class="text-xs text-primary whitespace-normal">{{ activePresetHint }}</p>
+        </div>
         <UFormField>
           <template #label>
             <span :style="{ background: createColor }" class="size-2"></span>
             <span>配置名称</span></template
           >
-          <UInput v-model="createName" class="w-full" />
+          <UInput v-model="createName" placeholder="例如 DeepSeek、通义千问" class="w-full" />
         </UFormField>
         <LLMForm ref="form" v-model="llmFormData" />
       </div>
@@ -198,7 +184,7 @@ function create() {
       <div class="flex justify-end gap-2">
         <UButton color="neutral" variant="outline" @click="show = false"> 取消 </UButton>
         <UButton color="neutral" @click="testShow = true"> 测试 </UButton>
-        <UButton @click="create"> 应用到列表 </UButton>
+        <UButton @click="create"> 保存到列表 </UButton>
       </div>
     </template>
   </UModal>

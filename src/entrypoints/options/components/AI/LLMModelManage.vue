@@ -12,15 +12,32 @@ const modelStore = useModel()
 const createBoxShow = ref(false)
 const toast = useToast()
 
-function del(d: ModelConf) {
-  modelStore.modelData.value = modelStore.modelData.value.filter((v) => d.key !== v.key)
+async function persist(notice: string) {
+  try {
+    await modelStore.saveModel({ silent: true })
+    toast.add({
+      title: notice,
+      color: 'success',
+    })
+  } catch (error) {
+    toast.add({
+      title: `自动保存失败：${String(error)}`,
+      color: 'error',
+    })
+  }
 }
 
-function copy(d: ModelConf) {
+async function del(d: ModelConf) {
+  modelStore.modelData.value = modelStore.modelData.value.filter((v) => d.key !== v.key)
+  await persist('已删除并自动保存')
+}
+
+async function copy(d: ModelConf) {
   d = jsonClone(d)
   d.key = new Date().getTime().toString()
   d.name = `${d.name} 副本`
   modelStore.modelData.value.push(d)
+  await persist('已复制并自动保存')
 }
 
 const createModelData = ref()
@@ -35,7 +52,7 @@ function newllm() {
   createBoxShow.value = true
 }
 
-function create(d: ModelConf) {
+async function create(d: ModelConf) {
   if (d.key) {
     const old = modelStore.modelData.value.find((v) => v.key === d.key)
     if (old) {
@@ -49,6 +66,7 @@ function create(d: ModelConf) {
     modelStore.modelData.value.push(d)
   }
   createBoxShow.value = false
+  await persist('模型已自动保存，可返回 BOSS 页面选择')
 }
 
 function exportllm() {
@@ -56,12 +74,9 @@ function exportllm() {
 }
 
 function importllm() {
-  importJson<ModelConf[]>().then((data) => {
+  importJson<ModelConf[]>().then(async (data) => {
     modelStore.modelData.value = data.map(migrateModelConfig)
-    toast.add({
-      title: '导入成功, 请手动保存',
-      color: 'success',
-    })
+    await persist('导入成功并已自动保存')
   })
 }
 </script>
@@ -70,14 +85,13 @@ function importllm() {
   <section class="flex min-w-0 flex-col gap-4">
     <div class="flex min-w-0 flex-col gap-4">
       <UAlert
-        title="先连接提供商，再配置 AI 功能"
-        description="新建模型 → 填写 API 地址、API Key 和模型 ID → 测试连接 → 应用到列表 → 点击页面底部「保存模型设置」。然后回到 BOSS 网页选择匹配模型。"
+        title="30 秒接入 AI 辅助筛选（可选）"
+        description="点击「新建模型」→ 选择常用服务商一键填入 → 粘贴 API Key → 保存。保存后自动生效，回到 BOSS 页面勾选「启用 AI」并选择模型即可。"
         color="info"
         variant="soft"
       />
       <p class="text-sm text-muted">
-        列表修改、复制、删除和导入不会自动保存，请点击页面底部「保存模型设置」。API Key
-        属于敏感信息，导出文件也包含密钥，请勿分享。
+        新增、修改、删除和导入均会自动保存到本机扩展存储。API Key 属于敏感信息，导出文件也包含密钥，请勿分享。
       </p>
       <UTable
         :data="modelStore.modelData.value"

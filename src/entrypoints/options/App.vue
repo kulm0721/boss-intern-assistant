@@ -19,10 +19,10 @@ async function save() {
 <template>
   <UApp>
     <main class="mx-auto max-w-4xl p-8 space-y-6">
-      <header><h1 class="text-2xl font-semibold">实习海投助手 · 模型设置</h1><p class="mt-3 text-sm text-muted">岗位方向、城市、日薪和固定话术在 BOSS 网页中填写。这里配置用于岗位匹配的模型。</p></header>
-      <p class="text-sm">API 密钥保存在本机扩展存储中。AI 仅判断岗位匹配，不生成或改写打招呼语。</p>
+      <header><h1 class="text-2xl font-semibold">实习海投助手 · 模型设置（可选）</h1><p class="mt-3 text-sm text-muted">不使用 AI 也能按方向、城市、日薪筛选实习岗位。若需要 AI 进一步阅读岗位描述（JD），可在此添加模型。</p></header>
+      <p class="text-sm">API 密钥仅保存在本机扩展存储中，不会上传到第三方中转服务。AI 仅判断岗位匹配度，不生成或改写打招呼语。</p>
       <p v-if="error" role="alert" class="text-red-600">{{ error }}</p>
-      <template v-if="ready"><ProvidersPage /><UButton :loading="busy" @click="save">保存模型设置</UButton><p class="text-sm text-muted">保存后返回 BOSS 页面，在“AI 辅助匹配”中选择模型。</p></template>
+      <template v-if="ready"><ProvidersPage /><div class="flex flex-wrap items-center gap-3"><UButton :loading="busy" @click="save">立即保存</UButton><p class="text-sm text-muted">列表操作已自动保存；返回 BOSS 网页刷新或切换窗口即可在「AI 辅助匹配」中选择。</p></div></template>
     </main>
   </UApp>
 </template>

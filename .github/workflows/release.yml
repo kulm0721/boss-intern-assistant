@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布版本号（留空则使用 package.json 的 v<version>）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec wxt prepare
+      - run: pnpm test
+      - run: pnpm check
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          EXPECTED_TAG="v${PKG_VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ "${TAG}" != "${EXPECTED_TAG}" ]]; then
+              echo "Tag ${TAG} does not match package.json version (${EXPECTED_TAG})" >&2
+              exit 1
+            fi
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${EXPECTED_TAG}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "asset=boss-intern-assistant-v${PKG_VERSION}-chrome-edge.zip" >> "$GITHUB_OUTPUT"
+      - run: pnpm run release:pack
+      - name: Generate release notes
+        shell: bash
+        run: |
+          cat <<'EOF' > release/NOTES.md
+          ## 实习海投助手 ${{ steps.meta.outputs.tag }}
+
+          适用于 **Chrome / Edge**（及其他 Chromium 内核浏览器），**无需安装 Node.js 或任何开发环境**，下载解压即可使用。
+
+          ### 3 步安装
+          1. 在下方 Assets 下载 `${{ steps.meta.outputs.asset }}` 并**解压**到一个固定文件夹（不要删除该文件夹）。
+          2. 在浏览器地址栏打开 `chrome://extensions`（Edge 打开 `edge://extensions`），开启右上角「**开发者模式**」。
+          3. 点击「**加载已解压的扩展程序**」，选中解压后**直接包含 `manifest.json` 的文件夹**即可。
+
+          ### 安装后怎么用
+          - 点击浏览器右上角扩展图标，可一键进入 **BOSS 实习搜索**、**离线安全演示** 或 **AI 模型设置（可选）**。
+          - 默认采用**纯规则筛选**（按实习标识、岗位方向、城市、日薪筛选），零配置即可开始；如需 AI 阅读岗位描述，可在模型设置中一键选择 DeepSeek / 通义千问 / 硅基流动 / 智谱 / Kimi / OpenAI / Ollama 预设。
+          - 升级覆盖旧版本时，直接把新压缩包解压覆盖原文件夹，然后在扩展管理页点击刷新即可，本机配置与投递去重记录不会丢失。
+          EOF
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ASSET="release/${{ steps.meta.outputs.asset }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ASSET}" release/SHA256SUMS.txt --clobber
+            gh release edit "${TAG}" --notes-file release/NOTES.md
+          else
+            gh release create "${TAG}" "${ASSET}" release/SHA256SUMS.txt \
+              --title "实习海投助手 ${TAG}" \
+              --notes-file release/NOTES.md
+          fi

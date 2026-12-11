@@ -5,6 +5,13 @@ import { useHelper } from '@/composables/useHelper'
 import { useModel } from '@/composables/useModel'
 import { counter } from '@/message'
 import { splitKeywords, validateInternshipConfig, validateRunLimits } from '@/internship/policy'
+import {
+  QUICK_CITIES,
+  QUICK_DIRECTIONS,
+  buildBossInternshipSearchUrl,
+  formatDeliveryRecordsCsv,
+  toggleKeywordInText,
+} from '@/internship/presets'
 import type { DeliveryRecord } from '@/internship/delivery'
 
 const conf = useConf()
@@ -28,6 +35,16 @@ const stages: Record<string, string> = {
   uncertain: '发送结果待核对', cancelled: '发送前已停止',
 }
 
+function isKeywordSelected(source: string, keyword: string) {
+  const target = keyword.trim().toLowerCase()
+  return splitKeywords(source).some((item) => item.toLowerCase() === target)
+}
+function toggleDirection(keyword: string) {
+  form.value.directions = toggleKeywordInText(form.value.directions, keyword)
+}
+function toggleCity(keyword: string) {
+  form.value.cities = toggleKeywordInText(form.value.cities, keyword)
+}
 function setSalary(key: 'minDailySalary' | 'maxDailySalary', event: Event) {
   const value = (event.target as HTMLInputElement).value
   form.value[key] = value === '' ? null : Number(value)
@@ -62,31 +79,36 @@ async function start() {
     : '正在筛选，通过后只建立沟通，插件不追加话术。'
   try {
     await helper.start('auto')
+    await refreshHistory()
     message.value = helper.workflow?.errorMessage.value
       ? `已暂停：${helper.workflow.errorMessage.value}。请先核对记录，再重新启动。`
       : '本轮已停止或完成，可查看下方投递记录和岗位处理结果。'
-  } catch (error) { message.value = `启动失败：${String(error)}` }
+  } catch (error) {
+    await refreshHistory()
+    message.value = `启动失败：${String(error)}`
+  }
   finally {
     helper.customGreetingConfirmed.value = false
     customGreetingConfirmed.value = false
   }
-  await refreshHistory()
 }
 async function search() {
-  if (!splitKeywords(form.value.directions).length) { message.value = '请先填写岗位方向。'; return }
+  if (!splitKeywords(form.value.directions).length) { message.value = '请先填写岗位方向（也可直接点下方快捷标签）。'; return }
   try { await conf.confSaving({ silent: true }) } catch { message.value = '保存失败，未跳转'; return }
-  const url = new URL('https://www.zhipin.com/web/geek/jobs')
-  url.searchParams.set('query', `${splitKeywords(form.value.directions)[0]} 实习`)
-  const city = new URL(location.href).searchParams.get('city')
-  if (city && /^\d+$/.test(city)) url.searchParams.set('city', city)
-  location.href = url.href
+  location.href = buildBossInternshipSearchUrl(form.value.directions, form.value.cities, location.href)
+}
+function downloadFile(content: string, filename: string, mimeType: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mimeType }))
+  const a = document.createElement('a')
+  a.href = url; a.download = filename; a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function exportCsv() {
+  downloadFile(formatDeliveryRecordsCsv(records.value), 'internship-deliveries.csv', 'text/csv;charset=utf-8')
 }
 function exportRecords() {
   const data = records.value.map(({ account: _account, hrId: _hrId, ...record }) => record)
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url; a.download = 'internship-deliveries.json'; a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadFile(JSON.stringify(data, null, 2), 'internship-deliveries.json', 'application/json')
 }
 onMounted(refreshHistory)
 </script>
@@ -105,8 +127,18 @@ onMounted(refreshHistory)
     </div>
     <fieldset :disabled="running || saving" class="settings">
       <div class="grid">
-        <label>岗位方向 <input v-model="form.directions" placeholder="填写方向，多个方向用逗号分隔" autocomplete="off" /><small>岗位标题命中任一方向；同时必须明确标注实习。</small></label>
-        <label>目标城市 <input v-model="form.cities" placeholder="填写城市，多个城市用逗号分隔" autocomplete="off" /><small>按工作城市核对，无法确认城市的岗位会跳过。</small></label>
+        <label>岗位方向 <input v-model="form.directions" placeholder="填写方向，多个方向用逗号分隔" autocomplete="off" />
+          <div class="chips" role="group" aria-label="常用岗位方向">
+            <button v-for="item in QUICK_DIRECTIONS" :key="item" type="button" class="chip" :class="{ active: isKeywordSelected(form.directions, item) }" @click="toggleDirection(item)">{{ item }}</button>
+          </div>
+          <small>岗位标题命中任一方向；同时必须明确标注实习。</small>
+        </label>
+        <label>目标城市 <input v-model="form.cities" placeholder="填写城市，多个城市用逗号分隔" autocomplete="off" />
+          <div class="chips" role="group" aria-label="常用目标城市">
+            <button v-for="item in QUICK_CITIES" :key="item" type="button" class="chip" :class="{ active: isKeywordSelected(form.cities, item) }" @click="toggleCity(item)">{{ item }}</button>
+          </div>
+          <small>按工作城市核对，无法确认城市的岗位会跳过。</small>
+        </label>
         <label>最低日薪 · 元/天 <input type="number" min="0" :value="form.minDailySalary ?? ''" @input="setSalary('minDailySalary', $event)" placeholder="留空不限" /><small>岗位公布的日薪下限不能低于这个值。</small></label>
         <label>最高日薪 · 元/天 <input type="number" min="0" :value="form.maxDailySalary ?? ''" @input="setSalary('maxDailySalary', $event)" placeholder="留空不限" /><small>设置后，岗位公布的日薪上限也须符合。</small></label>
       </div>
@@ -121,8 +153,8 @@ onMounted(refreshHistory)
         <label class="check"><input type="checkbox" v-model="customGreetingConfirmed" data-testid="greeting-confirmation" />我已在当前 BOSS 账号关闭自动打招呼，本轮只由插件发送固定话术</label>
         <p class="hint">此确认仅本轮有效。若平台设置未关闭，仍可能收到两条招呼；修改后请先少量核对。</p>
       </template>
-      <details class="ai" open>
-        <summary>AI 辅助匹配</summary>
+      <details class="ai" :open="form.aiEnabled">
+        <summary>AI 辅助匹配（可选 · {{ form.aiEnabled ? '已启用' : '默认关闭，仅按规则筛选' }}）</summary>
         <label class="check"><input type="checkbox" v-model="form.aiEnabled" data-testid="ai-enabled" />启用 AI，在规则通过后再核对岗位描述</label>
         <div v-if="form.aiEnabled" class="grid">
           <label>匹配模型 <select v-model="form.model"><option value="">请选择已配置的模型</option><option v-for="model in models.modelData.value" :key="model.key" :value="model.key">{{ model.name }}</option></select><button type="button" class="link" @click="counter.openOptionsPage()">配置模型与 API 密钥</button></label>
@@ -141,9 +173,9 @@ onMounted(refreshHistory)
       <button :disabled="running || saving" @click="save">保存设置</button>
       <button :disabled="running || saving" @click="search">打开实习搜索</button>
     </div>
-    <p class="hint">从 BOSS 当前搜索结果开始，自动加载后续岗位。“打开实习搜索”使用第一个方向；城市范围请同时在 BOSS 原生筛选中选择。改变设置后重新启动。</p>
+    <p class="hint">从 BOSS 当前搜索结果开始，自动加载后续岗位。“打开实习搜索”会自动带入第一个方向和常见城市代码；其他城市请在 BOSS 原生筛选中选择。改变设置后重新启动。</p>
     <p v-if="message || helper.workflow?.errorMessage.value" class="message" role="status">{{ message || helper.workflow?.errorMessage.value }}</p>
-    <div class="history-heading"><h3>本机投递记录</h3><div><button @click="refreshHistory">刷新</button><button :disabled="!records.length" @click="exportRecords">导出记录</button></div></div>
+    <div class="history-heading"><h3>本机投递记录</h3><div><button @click="refreshHistory">刷新</button><button :disabled="!records.length" data-testid="export-csv" @click="exportCsv">导出 CSV</button><button :disabled="!records.length" @click="exportRecords">导出 JSON</button></div></div>
     <p class="hint">同一岗位或 HR 不重复联系。待核对的发送不会自动重试，请去 BOSS 聊天确认。</p>
     <div v-if="records.length" class="history"><table><thead><tr><th>岗位 / 公司</th><th>状态</th><th>时间</th></tr></thead><tbody><tr v-for="record in records.slice(0, 30)" :key="record.jobKey"><td><a :href="record.link" target="_blank" rel="noopener noreferrer">{{ record.jobName }}</a><small>{{ record.company }}</small></td><td>{{ stages[record.stage] }}</td><td>{{ new Date(record.updatedAt).toLocaleString() }}</td></tr></tbody></table></div>
     <div v-else class="empty">还没有发送记录。填写设置后，从当前岗位列表开始。</div>

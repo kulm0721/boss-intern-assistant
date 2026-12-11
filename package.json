@@ -1,7 +1,7 @@
 {
   "name": "boss-intern-assistant",
   "displayName": "实习海投助手",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "基于 boss-helper 的 BOSS 实习岗位筛选与固定招呼插件",
   "type": "module",
@@ -23,6 +23,7 @@
     "lint": "oxlint --type-aware",
     "lint:fix": "oxlint --type-aware --fix",
     "test": "node --test tests/*.test.mjs",
+    "release:pack": "node scripts/package-release.mjs",
     "prepare": "wxt prepare"
   },
   "dependencies": {

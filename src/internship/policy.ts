@@ -24,7 +24,7 @@ export interface InternshipJob {
 
 export const emptyInternshipConfig: InternshipConfig = {
   directions: '', cities: '', minDailySalary: null, maxDailySalary: null,
-  greeting: '', greetingMode: 'platform', aiEnabled: true, model: '', notes: '',
+  greeting: '', greetingMode: 'platform', aiEnabled: false, model: '', notes: '',
 }
 
 export function splitKeywords(value: string): string[] {
